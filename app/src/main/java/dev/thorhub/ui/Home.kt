@@ -197,6 +197,7 @@ private val round=RoundedCornerShape(16.dp)
                 TextButton(onClick={hub.scanRoots(s.options.roots);hub.menu(false)}){Text("Rescan folders")}
                 TextButton(onClick={hub.configure("columns")}){Text("Grid · ${s.options.columns} columns")}
                 TextButton(onClick={hub.configure("color")}){Text("Change accent")}
+                TextButton(onClick=host::chooseDisplay){Text("Select second screen")}
                 if(dual) TextButton(onClick={hub.configure("swap")}){Text("Swap screens")}
                 Text("L / R  Change tab     •     B  Back",fontSize=12.sp)
             }

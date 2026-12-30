@@ -17,7 +17,7 @@ import dev.thorhub.library.Game
 import dev.thorhub.navigation.*
 import dev.thorhub.players.viewGame
 import dev.thorhub.ui.SurfaceUI
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 
 class MainActivity:ComponentActivity(),DisplayManager.DisplayListener {
     val hub:Hub by viewModels()
@@ -25,6 +25,23 @@ class MainActivity:ComponentActivity(),DisplayManager.DisplayListener {
     private var second:Secondary?=null
     private var dual by mutableStateOf(false)
     private var launching=false
+    private var chosenDisplay:Int?=null
+    private var asked=false
+    private fun targets()=dm.displays.filter {
+        it.displayId!=display?.displayId && it.isValid && it.state==Display.STATE_ON
+    }
+    fun chooseDisplay(){
+        hub.menu(false)
+        val screens=targets()
+        if(screens.isEmpty()){hub.notice("No other active display detected");return}
+        asked=true
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Show ThorHub on a second screen?")
+            .setItems((screens.map { it.name+" · "+it.displayId }+"Single screen").toTypedArray()){_,index->
+                chosenDisplay=screens.getOrNull(index)?.displayId
+                attach()
+            }.show()
+    }
     private var held:Action?=null
     private var artworkId:String?=null
     private val folder=registerForActivityResult(OpenDocumentTree()){ u ->
@@ -61,14 +78,18 @@ class MainActivity:ComponentActivity(),DisplayManager.DisplayListener {
     override fun onStop(){ dm.unregisterDisplayListener(this);detach();super.onStop() }
     override fun onDisplayAdded(id:Int)=attach()
     override fun onDisplayChanged(id:Int)=attach()
-    override fun onDisplayRemoved(id:Int)=attach()
+    override fun onDisplayRemoved(id:Int){
+        if(id==chosenDisplay){chosenDisplay=null;asked=false}
+        attach()
+    }
     private fun detach(){ val old=second;second=null;dual=false;old?.dismiss() }
     private fun attach(){
         if(launching||isFinishing)return
-        val target=dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull {
-            it.displayId!=display?.displayId && it.isValid && it.state==Display.STATE_ON &&
-                (it.flags and Display.FLAG_SECURE)!=0
+        if(!asked && targets().isNotEmpty() && !isDestroyed){
+            chooseDisplay()
+            return
         }
+        val target=targets().firstOrNull { it.displayId==chosenDisplay }
         if(target==null){detach();return}
         if(second?.display?.displayId==target.displayId && second?.isShowing==true)return
         detach()
@@ -87,17 +108,25 @@ class MainActivity:ComponentActivity(),DisplayManager.DisplayListener {
         val s=hub.screen.value
         val player=s.choices[game.id]?.player.orEmpty().ifEmpty { s.options.defaults[game.system].orEmpty() }
         launching=true
+        lifecycleScope.launch {
         try {
             val intent=viewGame(game,player)
-            if(game.system!="Android") contentResolver.openFileDescriptor(Uri.parse(game.id),"r")?.close()
-                ?: throw IllegalStateException()
+            if(game.system!="Android") withContext(Dispatchers.IO) {
+                checkNotNull(contentResolver.openFileDescriptor(Uri.parse(game.id),"r")).close()
+            }
+            if(!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)){
+                launching=false
+                return@launch
+            }
             detach()
             startActivity(intent)
             hub.change(game){it.copy(last=System.currentTimeMillis())}
-        } catch(e:Exception){
+        } catch(e:CancellationException){throw e}
+        catch(e:Exception){
             launching=false;attach()
             hub.notice("Can't launch. Check file access or choose a compatible app in Options.")
         }
+    }
     }
     fun action(a:Action){
         val s=hub.screen.value
