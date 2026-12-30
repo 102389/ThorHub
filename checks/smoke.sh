@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 image='system-images;android-33;google_apis;x86_64'
 sdkmanager "emulator" "$image" > /tmp/sdk.log
 echo no | avdmanager create avd -n thor -k "$image" --force
